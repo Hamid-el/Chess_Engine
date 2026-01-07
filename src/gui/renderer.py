@@ -1,16 +1,17 @@
 import pygame
 import os
+import chess
 from typing import Tuple, Optional, Dict, List
-from src.core.board import Board, PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING, WHITE, BLACK, EMPTY
 
 class BoardRenderer:
     """Chess board renderer using Pygame."""
     
-    def __init__(self, screen: pygame.Surface, board: Board, square_size: int = 80):
+    def __init__(self, screen: pygame.Surface, game, square_size: int = 80):
         self.screen = screen
-        self.board = board
+        self.game = game  # ChessGame object
         self.square_size = square_size
-        
+        self.board = game.board  # Referenz auf das aktuelle Board
+
         # Colors
         self.light_square = (238, 216, 192)  # Light beige
         self.dark_square = (171, 122, 101)   # Dark brown
@@ -40,69 +41,54 @@ class BoardRenderer:
         self.selected_square = None
         self.legal_moves = []
     
-    def _load_piece_images(self) -> Dict[int, pygame.Surface]:
+    def _load_piece_images(self) -> Dict[str, pygame.Surface]:
         """Load chess piece images from individual PNG files."""
         piece_images = {}
         
         # Path to the pieces directory
         pieces_dir = os.path.join("assets", "graphic", "piece", "pieces-basic-png")
         
-        # Mapping of piece type to filename
-        piece_filenames = {
-            KING: "king",
-            QUEEN: "queen", 
-            BISHOP: "bishop",
-            KNIGHT: "knight",
-            ROOK: "rook",
-            PAWN: "pawn"
-        }
+        # Mapping for piece notation
+        pieces = ['king', 'queen', 'bishop', 'knight', 'rook', 'pawn']
+        colors = ['white', 'black']
         
         try:
             # Load each piece image individually
-            for piece_type, filename in piece_filenames.items():
-                # White pieces
-                white_path = os.path.join(pieces_dir, f"white-{filename}.png")
-                white_img = pygame.image.load(white_path)
-                # Use high-quality scaling for pieces - use exact square size for better quality
-                white_img = pygame.transform.scale(white_img, (int(self.square_size * 0.9), int(self.square_size * 0.9)))
-                piece_images[piece_type] = white_img
-                
-                # Black pieces
-                black_path = os.path.join(pieces_dir, f"black-{filename}.png")
-                black_img = pygame.image.load(black_path)
-                # Use high-quality scaling for pieces
-                black_img = pygame.transform.scale(black_img, (int(self.square_size * 0.9), int(self.square_size * 0.9)))
-                piece_images[-piece_type] = black_img
+            for color in colors:
+                for piece in pieces:
+                    filename = f"{color}-{piece}.png"
+                    filepath = os.path.join(pieces_dir, filename)
+                    img = pygame.image.load(filepath)
+                    img = pygame.transform.scale(img, (int(self.square_size * 0.9), int(self.square_size * 0.9)))
+                    # Use chess piece notation (e.g., 'wK' for white king, 'bQ' for black queen)
+                    key = f"{color[0]}{piece[0].upper()}"
+                    if piece == 'knight':
+                        key = f"{color[0]}N"
+                    piece_images[key] = img
             
             print("Successfully loaded piece images from assets folder")
             
         except Exception as e:
             print(f"Error loading piece images: {e}")
-            # Fall back to Unicode symbols with better styling
+            # Fall back to Unicode symbols
             piece_symbols = {
-                KING: '♔', -KING: '♚',
-                QUEEN: '♕', -QUEEN: '♛',
-                ROOK: '♖', -ROOK: '♜',
-                BISHOP: '♗', -BISHOP: '♝',
-                KNIGHT: '♘', -KNIGHT: '♞',
-                PAWN: '♙', -PAWN: '♟'
+                'wK': '♔', 'wQ': '♕', 'wR': '♖', 'wB': '♗', 'wN': '♘', 'wP': '♙',
+                'bK': '♚', 'bQ': '♛', 'bR': '♜', 'bB': '♝', 'bN': '♞', 'bP': '♟'
             }
             
-            # Create surfaces for each piece with a nice, large font
             font = pygame.font.SysFont('Arial', int(self.square_size * 0.8))
             
-            for piece_type, symbol in piece_symbols.items():
-                color = (240, 240, 240) if piece_type > 0 else (30, 30, 30)  # White or black pieces
+            for key, symbol in piece_symbols.items():
+                color = (240, 240, 240) if key[0] == 'w' else (30, 30, 30)
                 piece_surface = pygame.Surface((self.square_size, self.square_size), pygame.SRCALPHA)
-                piece_surface.fill((0, 0, 0, 0))  # Transparent background
+                piece_surface.fill((0, 0, 0, 0))
                 
                 text = font.render(symbol, True, color)
-                # Center the symbol on the surface
                 x = (self.square_size - text.get_width()) // 2
                 y = (self.square_size - text.get_height()) // 2
                 piece_surface.blit(text, (x, y))
                 
-                piece_images[piece_type] = piece_surface
+                piece_images[key] = piece_surface
         
         return piece_images
     
@@ -165,9 +151,12 @@ class BoardRenderer:
             move_surface = pygame.Surface((self.square_size, self.square_size), pygame.SRCALPHA)
             
             # Get the target square piece
-            target_piece = self.board.squares[to_rank][to_file]
-            
-            if target_piece != EMPTY:
+            target_piece = self.game.board.get_piece((to_rank, to_file))
+
+            # Check if this is an en passant capture (target is en passant square)
+            is_en_passant = (to_rank, to_file) == self.game.board.en_passant_square
+
+            if target_piece or is_en_passant:
                 # If capturing, draw a semi-transparent circle around the piece (lichess style)
                 pygame.draw.circle(
                     move_surface,
@@ -191,15 +180,18 @@ class BoardRenderer:
         """Draw chess pieces on the board."""
         for rank in range(8):
             for file in range(8):
-                piece = self.board.squares[rank][file]
-                
-                if piece != EMPTY:
+                piece = self.game.board.get_piece((rank, file))
+
+                if piece:
                     x = file * self.square_size + self.board_offset_x
                     y = (7 - rank) * self.square_size + self.board_offset_y
-                    
+                    # Umwandlung von int zu Key für Bild (z.B. 'wK', 'bQ')
+                    color_char = 'w' if piece > 0 else 'b'
+                    piece_type_map = {1: 'P', 2: 'N', 3: 'B', 4: 'R', 5: 'Q', 6: 'K'}
+                    piece_char = piece_type_map.get(abs(piece), '?')
+                    piece_key = f"{color_char}{piece_char}"
                     # Get the piece image
-                    piece_img = self.piece_images.get(piece)
-                    
+                    piece_img = self.piece_images.get(piece_key)
                     if piece_img:
                         # Calculate position to center the piece in the square
                         piece_x = x + (self.square_size - piece_img.get_width()) // 2
@@ -278,4 +270,4 @@ class BoardRenderer:
         file = (x - self.board_offset_x) // self.square_size
         rank = 7 - ((y - self.board_offset_y) // self.square_size)  # Flip for internal representation
         
-        return (rank, file) 
+        return (rank, file)
