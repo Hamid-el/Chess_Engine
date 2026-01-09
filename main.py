@@ -359,6 +359,12 @@ class ChessApplication:
 
         # Update board renderer
         self.board_renderer.board = self.game.board
+        
+        # Set last move for highlighting
+        if last_move_details:
+            move = last_move_details.get('move')
+            if move:
+                self.board_renderer.set_last_move(move)
 
         # Update turn indicator
         self.turn_label.set_text("Black to move" if self.game.board.side_to_move == BLACK else "White to move")
@@ -395,6 +401,8 @@ class ChessApplication:
                     self.game.make_move(*move)
                     self._play_move_sound(is_capture)
                     self.board_renderer.board = self.game.board
+                    # Set last move for highlighting
+                    self.board_renderer.set_last_move(move)
                     self.turn_label.set_text("White to move" if self.game.board.side_to_move == WHITE else "Black to move")
                     if self.game.is_game_over():
                         self.show_game_over_message()

@@ -124,56 +124,47 @@ class BoardRenderer:
     def set_last_move(self, move):
         self.last_move = move
 
+    def board_to_screen(self, rank, file):
+        player_color = getattr(self.game, 'player_color', 0)
+        if player_color == 1:  # BLACK
+            x = (7 - file) * self.square_size + self.board_offset_x
+            y = rank * self.square_size + self.board_offset_y
+        else:  # WHITE
+            x = file * self.square_size + self.board_offset_x
+            y = (7 - rank) * self.square_size + self.board_offset_y
+        return x, y
+
     def _draw_last_move_highlight(self):
-        """Highlight the last move (from and to squares) like lichess."""
+        """Highlight the last move (from and to squares) exakt wie lichess: from blass gelb, to kräftig gelb."""
         if not self.last_move:
             return
         from_sq, to_sq = self.last_move
-        player_color = getattr(self.game, 'player_color', 0)
-        for sq, color in zip([from_sq, to_sq], [(246, 246, 105, 140), (186, 202, 43, 180)]):
+        # lichess: from-square blass gelb, to-square kräftig gelb
+        highlight_colors = [(246, 246, 105, 120), (246, 246, 105, 200)]
+        for sq, color in zip([from_sq, to_sq], highlight_colors):
             rank, file = sq
-            if player_color == 1:  # BLACK
-                x = (7 - file) * self.square_size + self.board_offset_x
-                y = rank * self.square_size + self.board_offset_y
-            else:  # WHITE
-                x = file * self.square_size + self.board_offset_x
-                y = (7 - rank) * self.square_size + self.board_offset_y
+            x, y = self.board_to_screen(rank, file)
             surf = pygame.Surface((self.square_size, self.square_size), pygame.SRCALPHA)
             surf.fill(color)
             self.screen.blit(surf, (x, y))
 
     def _draw_board(self):
         """Draw the chess board squares."""
-        player_color = getattr(self.game, 'player_color', 0)
         for rank in range(8):
             for file in range(8):
-                if player_color == 1:  # BLACK
-                    x = (7 - file) * self.square_size + self.board_offset_x
-                    y = rank * self.square_size + self.board_offset_y
-                else:  # WHITE
-                    x = file * self.square_size + self.board_offset_x
-                    y = (7 - rank) * self.square_size + self.board_offset_y
-                
+                x, y = self.board_to_screen(rank, file)
                 # Alternate colors for the chess board pattern
                 if (rank + file) % 2 == 0:
                     color = self.light_square
                 else:
                     color = self.dark_square
-                
                 pygame.draw.rect(self.screen, color, (x, y, self.square_size, self.square_size))
     
     def _draw_highlights(self):
         """Draw highlights for selected square and legal moves."""
-        player_color = getattr(self.game, 'player_color', 0)
         if self.selected_square is not None:
             rank, file = self.selected_square
-            if player_color == 1:  # BLACK
-                x = (7 - file) * self.square_size + self.board_offset_x
-                y = rank * self.square_size + self.board_offset_y
-            else:  # WHITE
-                x = file * self.square_size + self.board_offset_x
-                y = (7 - rank) * self.square_size + self.board_offset_y
-            
+            x, y = self.board_to_screen(rank, file)
             # Create a surface with alpha channel for transparency
             highlight_surface = pygame.Surface((self.square_size, self.square_size), pygame.SRCALPHA)
             # Use a more subtle highlight color similar to lichess (light yellow/green)
@@ -184,13 +175,7 @@ class BoardRenderer:
         for move in self.legal_moves:
             from_square, to_square = move
             to_rank, to_file = to_square
-            if player_color == 1:  # BLACK
-                x = (7 - to_file) * self.square_size + self.board_offset_x
-                y = to_rank * self.square_size + self.board_offset_y
-            else:  # WHITE
-                x = to_file * self.square_size + self.board_offset_x
-                y = (7 - to_rank) * self.square_size + self.board_offset_y
-            
+            x, y = self.board_to_screen(to_rank, to_file)
             # Create a surface for the legal move highlight
             move_surface = pygame.Surface((self.square_size, self.square_size), pygame.SRCALPHA)
             
@@ -223,12 +208,10 @@ class BoardRenderer:
     
     def _draw_pieces(self):
         """Draw chess pieces on the board, highlight king in check."""
-        player_color = getattr(self.game, 'player_color', 0)
         dragging = False
         drag_square = None
         if hasattr(self.game, 'input_handler'):
             dragging, _, _, drag_square = self.game.input_handler.get_drag_info()
-
         # Highlight king in check
         king_in_check = False
         king_pos = None
@@ -248,19 +231,13 @@ class BoardRenderer:
                 king_in_check = self.game.move_generator.is_king_in_check(side)
             except Exception:
                 king_in_check = False
-
         for rank in range(8):
             for file in range(8):
                 piece = self.game.board.get_piece((rank, file))
                 if piece:
                     if dragging and drag_square == (rank, file):
                         continue
-                    if player_color == 1:  # BLACK
-                        x = (7 - file) * self.square_size + self.board_offset_x
-                        y = rank * self.square_size + self.board_offset_y
-                    else:  # WHITE
-                        x = file * self.square_size + self.board_offset_x
-                        y = (7 - rank) * self.square_size + self.board_offset_y
+                    x, y = self.board_to_screen(rank, file)
                     color_char = 'w' if piece > 0 else 'b'
                     piece_type_map = {1: 'P', 2: 'N', 3: 'B', 4: 'R', 5: 'Q', 6: 'K'}
                     piece_char = piece_type_map.get(abs(piece), '?')
