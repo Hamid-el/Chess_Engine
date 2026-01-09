@@ -40,22 +40,41 @@ class ChessApplication:
         self.use_bitboards = False
         self.ai = ChessAI(self.game.board, difficulty=3, model_path=model_path, use_alphazero=self.use_alphazero, num_res_blocks=num_res_blocks, num_filters=num_filters)
         self.ai_thinking = False
-        self.player_color = WHITE
+
+        # Automatische Spielerfarbe und AI-Farbe anhand FEN
+        if fen:
+            # 0 = WHITE, 1 = BLACK
+            self.player_color = self.board.side_to_move
+        else:
+            self.player_color = WHITE
+        self.game.player_color = self.player_color
+
         self.board_renderer = BoardRenderer(self.screen, self.game, SQUARE_SIZE)
         self.input_handler = InputHandler(self.game, self.board_renderer)
         self.input_handler.set_on_move_made(self.on_player_move_made)
+        self.game.input_handler = self.input_handler
 
         # Create promotion menu
         self.promotion_menu = PromotionMenu(
             self.screen,
             self.board_renderer.piece_images,
-            True,  # Will be updated when showing
+            True,
             SQUARE_SIZE
         )
         self.input_handler.set_promotion_menu(self.promotion_menu)
 
         self._create_ui_components()
-        if self.player_color == BLACK:
+
+        # Highlight the selected color button passend zur Spielerfarbe (nach UI-Erstellung!)
+        if self.player_color == WHITE:
+            self.white_button.bg_color = (150, 200, 150)
+            self.black_button.bg_color = None
+        else:
+            self.white_button.bg_color = None
+            self.black_button.bg_color = (150, 200, 150)
+
+        # AI macht sofort ihren Zug, wenn sie laut FEN am Zug ist
+        if self.player_color != self.board.side_to_move:
             self.ai_thinking = True
             threading.Thread(target=self.ai_move, daemon=True).start()
 
@@ -262,12 +281,8 @@ class ChessApplication:
 
     def set_player_color(self, color):
         """Set the player's color (WHITE or BLACK)."""
-        # Only allow changing color when not in the middle of a game
-        if self.ai_thinking or len(self.game.board.move_history) > 0:
-            return
-            
+        # Immer ein neues Spiel starten, wenn die Farbe gewechselt wird
         self.player_color = color
-        
         # Highlight the selected button
         if color == WHITE:
             self.white_button.bg_color = (150, 200, 150)  # Green highlight
@@ -275,18 +290,27 @@ class ChessApplication:
         else:
             self.white_button.bg_color = None  # Default color
             self.black_button.bg_color = (150, 200, 150)  # Green highlight
-            
-        # Start a new game with the selected color
         self.new_game()
     
     def new_game(self):
         """Start a new game."""
         self.board = Board()
         self.game = ChessGame()
+        self.game.player_color = self.player_color  # Spielerfarbe übertragen
         self.ai.set_board(self.game.board)
         self.board_renderer = BoardRenderer(self.screen, self.game, SQUARE_SIZE)
         self.input_handler = InputHandler(self.game, self.board_renderer)
         self.input_handler.set_on_move_made(self.on_player_move_made)
+        self.game.input_handler = self.input_handler  # Input-Handler verknüpfen
+        
+        # Create promotion menu
+        self.promotion_menu = PromotionMenu(
+            self.screen,
+            self.board_renderer.piece_images,
+            True,
+            SQUARE_SIZE
+        )
+        self.input_handler.set_promotion_menu(self.promotion_menu)
         
         # Update status
         self.status_label.set_text("Game in progress")
@@ -295,6 +319,8 @@ class ChessApplication:
         # Hide game over message box if visible
         if self.message_box:
             self.message_box.visible = False
+            
+        self.game_over = False
             
         # If player is black, make AI move first
         if self.player_color == BLACK:
@@ -307,9 +333,20 @@ class ChessApplication:
         self.game.undo_move()
         # Undo player move
         self.game.undo_move()
-        
+
+        # Sync the board reference
+        self.board = self.game.board
+        self.board_renderer.board = self.game.board
+
         # Update turn indicator
-        self.turn_label.set_text("White to move" if self.board.side_to_move == 0 else "Black to move")
+        self.turn_label.set_text("White to move" if self.game.board.side_to_move == 0 else "Black to move")
+
+        # If the game is no longer over, hide the game over message and reset status
+        if not self.game.is_game_over():
+            self.game_over = False
+            if self.message_box:
+                self.message_box.visible = False
+            self.status_label.set_text("Game in progress")
 
     def on_player_move_made(self):
         """Called when the player makes a move."""
@@ -337,6 +374,10 @@ class ChessApplication:
     def ai_move(self):
         """Make AI move in a separate thread."""
         try:
+            # Block AI move if game is over
+            if self.game.is_game_over():
+                self.ai_thinking = False
+                return
             # Add a small delay for better UX
             time.sleep(0.5)
             ai_color = BLACK if self.player_color == WHITE else WHITE
@@ -347,7 +388,12 @@ class ChessApplication:
                 self.ai.set_board(self.game.board)
                 move = self.ai.get_move()
                 if move:
+                    # Prüfe, ob es eine Capture ist
+                    from_sq, to_sq = move[0], move[1]
+                    captured_piece = self.game.board.get_piece(to_sq)
+                    is_capture = captured_piece != 0
                     self.game.make_move(*move)
+                    self._play_move_sound(is_capture)
                     self.board_renderer.board = self.game.board
                     self.turn_label.set_text("White to move" if self.game.board.side_to_move == WHITE else "Black to move")
                     if self.game.is_game_over():
@@ -373,15 +419,26 @@ class ChessApplication:
                 if event.type == pygame.QUIT:
                     pygame.quit()
                     sys.exit()
-                # Blockiere alle Eingaben, wenn das Spiel vorbei ist
+
+                # Always allow New Game and Undo Move, even after game over
+                handled = False
+                if self.status_panel:
+                    handled = self.status_panel.handle_event(event)
+                # If game is over, only allow message box, new game, and undo
                 if self.game_over:
                     if self.message_box and self.message_box.visible:
                         self.message_box.handle_event(event)
+                    # Don't process input handler if game is over
                     continue
+                # Normal input handling
                 if self.message_box and self.message_box.visible:
                     self.message_box.handle_event(event)
                 elif not self.ai_thinking:
-                    if not self.status_panel.handle_event(event):
+                    if not handled:
+                        self.input_handler.handle_event(event)
+                else:
+                    # Allow mouse motion events during AI thinking for smooth drag-and-drop
+                    if event.type == pygame.MOUSEMOTION:
                         self.input_handler.handle_event(event)
             self.screen.fill(BG_COLOR)
             if self.ai_thinking:
