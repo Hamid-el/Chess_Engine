@@ -420,7 +420,16 @@ class ChessApplication:
 
     def show_game_over_message(self):
         game_state = self.game.get_game_state()
-        message = f"Game over! {game_state.capitalize()}."
+        # Prüfe, ob das Remis durch Threefold Repetition kam
+        repetition_draw = False
+        if game_state == "draw":
+            # Zugriff auf die Methode im Game-Objekt
+            if hasattr(self.game, '_is_threefold_repetition') and self.game._is_threefold_repetition():
+                repetition_draw = True
+        if repetition_draw:
+            message = "Game over! Draw by threefold repetition."
+        else:
+            message = f"Game over! {game_state.capitalize()}."
         self.status_label.set_text(message)
         self.message_box = MessageBox(SCREEN_WIDTH, SCREEN_HEIGHT, message)
         self.game_over = True
