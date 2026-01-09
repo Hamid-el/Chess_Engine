@@ -341,13 +341,18 @@ class ChessApplication:
         # Update turn indicator
         self.turn_label.set_text("White to move" if self.game.board.side_to_move == 0 else "Black to move")
 
-        # If the game is no longer over, hide the game over message and reset status
-        if not self.game.is_game_over():
-            self.game_over = False
-            if self.message_box:
-                self.message_box.visible = False
-            self.status_label.set_text("Game in progress")
+        # Nach jedem Undo: Spielstatus immer zurücksetzen
+        self.game_over = False
+        if self.message_box:
+            self.message_box.visible = False
+        self.status_label.set_text("Game in progress")
 
+        # Falls nach Undo die AI am Zug ist, sofort AI-Zug starten
+        ai_color = 1 if self.player_color == 0 else 0
+        if self.game.board.side_to_move == ai_color:
+            self.ai_thinking = True
+            threading.Thread(target=self.ai_move, daemon=True).start()
+    
     def on_player_move_made(self):
         """Called when the player makes a move."""
         # Play the move sound (check if it was a capture by looking at the last move)
