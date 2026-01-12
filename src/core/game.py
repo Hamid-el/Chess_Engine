@@ -25,13 +25,24 @@ class ChessGame:
         """
         if self.game_state == "invalid":
             return False
-        move = (from_square, to_square)
+        
         legal_moves = self.move_generator.get_legal_moves()
+        
+        # Check if move is legal - handle both 2-tuple and 3-tuple (promotion) moves
+        move_is_legal = False
+        if promotion is not None:
+            # For promotion moves, check if the full 3-tuple is in legal moves
+            move = (from_square, to_square, promotion)
+            move_is_legal = move in legal_moves
+        else:
+            # For non-promotion moves, check if 2-tuple is in legal moves
+            move = (from_square, to_square)
+            move_is_legal = move in legal_moves
 
-        if move in legal_moves:
+        if move_is_legal:
             # Store move information for notation and undo
             self.move_log.append({
-                "move": move,
+                "move": (from_square, to_square),
                 "piece": self.board.get_piece(from_square),
                 "captured": self.board.get_piece(to_square),
                 "castling_rights": self.board.castling_rights.copy(),
@@ -41,7 +52,7 @@ class ChessGame:
             })
 
             # Make the move on the board with promotion if specified
-            move_result = self.board.make_move(move, promotion)
+            move_result = self.board.make_move((from_square, to_square), promotion)
             self.move_log.append((from_square, to_square, promotion))
             # Threefold repetition: Position-Hash speichern
             pos_key = self._get_position_key(self.board)
